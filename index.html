@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8">
+    <title>CLARION_MAX_INTELLIGENT_NAVI</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+    <style>
+        /* [CSS SECTION: CLARION_MASTER_STYLE] */
+        :root {
+            --clr: #00f2ff; --clr-dim: #006677; --clr-hot: #ff0055;
+            --panel: linear-gradient(145deg, #282828, #050505);
+            --metal: linear-gradient(180deg, #444 0%, #222 45%, #000 50%, #111 100%);
+            --lcd-bg: #000a15; --shd: 0 0 15px rgba(0, 242, 255, 0.5);
+        }
+        body, html { margin: 0; padding: 0; height: 100%; width: 100%; background: #000; font-family: "Meiryo", sans-serif; overflow: hidden; color: #fff; }
+        .unit-frame { display: grid; grid-template-rows: 45px 1fr 120px; height: 100vh; border: 6px solid #1a1a1a; box-sizing: border-box; position: relative; }
+        .top-nav-bar { background: var(--metal); border-bottom: 2px solid var(--clr-dim); display: flex; align-items: center; padding: 0 20px; justify-content: space-between; z-index: 100; }
+        .brand-logo { font-size: 18px; font-style: italic; font-weight: 900; color: var(--clr); text-shadow: 0 0 10px var(--clr); }
+        .clock-panel { font-family: monospace; font-size: 20px; color: var(--clr); text-shadow: 0 0 8px var(--clr); background: rgba(0,0,0,0.5); padding: 2px 12px; border: 1px solid var(--clr-dim); }
+        #map { width: 100%; height: 100%; background: #080808; position: relative; }
+        .hud-layer { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); z-index: 1000; pointer-events: none; width: 85%; display: none; }
+        .guide-box { background: rgba(0, 15, 30, 0.9); border: 2px solid var(--clr); border-radius: 60px; padding: 15px 30px; box-shadow: var(--shd); text-align: center; }
+        .guide-text { font-size: 22px; font-weight: bold; color: #fff; text-shadow: 0 0 10px var(--clr); }
+        .car-marker-neon { width: 0; height: 0; border-left: 20px solid transparent; border-right: 20px solid transparent; border-bottom: 50px solid var(--clr); filter: drop-shadow(0 0 12px var(--clr)); }
+        .console-panel { background: #111; display: grid; grid-template-columns: 180px 1fr 180px; padding: 10px; gap: 10px; border-top: 1px solid #333; box-shadow: 0 -10px 30px #000; z-index: 100; }
+        .lcd-monitor { background: var(--lcd-bg); border: 2px solid var(--clr-dim); border-radius: 4px; padding: 10px; display: flex; flex-direction: column; justify-content: center; position: relative; overflow: hidden; }
+        .lcd-monitor::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(rgba(0,242,255,0.05) 0px, rgba(0,242,255,0.05) 1px, transparent 2px); pointer-events: none; }
+        .label { font-size: 9px; color: var(--clr); opacity: 0.6; text-transform: uppercase; }
+        .value { font-size: 24px; color: var(--clr); text-shadow: 0 0 10px var(--clr); font-family: "Impact", sans-serif; }
+        .btn-rect { background: var(--panel); border: 1px solid #444; border-radius: 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; cursor: pointer; color: #ccc; box-shadow: 3px 3px 6px #000; transition: 0.1s; }
+        .btn-rect:active { transform: translateY(2px); box-shadow: 1px 1px 2px #000; color: var(--clr); }
+        .overlay-full { position: absolute; inset: 0; background: rgba(0,5,10,0.97); z-index: 2000; display: none; padding: 30px; backdrop-filter: blur(10px); }
+        .search-container { max-width: 600px; margin: 0 auto; border: 1px solid var(--clr); padding: 20px; background: #000; }
+        .input-field { width: 100%; background: #050505; border: 1px solid var(--clr-dim); padding: 15px; color: #fff; font-size: 20px; outline: none; box-sizing: border-box; }
+        .result-scroll { height: 300px; overflow-y: auto; margin-top: 15px; border-top: 1px solid #222; }
+        .result-item { padding: 15px; border-bottom: 1px solid #111; cursor: pointer; font-size: 14px; }
+        .result-item:hover { background: rgba(0,242,255,0.1); color: var(--clr); }
+    </style>
+</head>
+<body>
+
+<div class="unit-frame">
+    <div class="top-nav-bar">
+        <div class="brand-logo">Clarion <i>INTELLIGENT-NAVI</i></div>
+        <div class="clock-panel" id="clock-display">00:00:00</div>
+    </div>
+
+    <div id="map">
+        <div class="hud-layer" id="hud"><div class="guide-box"><div class="guide-text" id="guide-text">SYSTEM READY</div></div></div>
+        <div class="overlay-full" id="search-overlay">
+            <div class="search-container">
+                <div style="color:var(--clr); margin-bottom:10px;">FACILITY SEARCH</div>
+                <input type="text" class="input-field" id="search-q" placeholder="施設名を入力..." onchange="ClarionNavi.search(this.value)">
+                <div class="result-scroll" id="res-list"></div>
+                <div class="btn-rect" style="margin-top:15px; height:40px;" onclick="document.getElementById('search-overlay').style.display='none'">CLOSE</div>
+            </div>
+        </div>
+    </div>
+
+    <div class="console-panel">
+        <div class="btn-rect" onclick="ClarionNavi.startNavi()">
+            <div style="font-size:24px;">🛰️</div><div style="font-size:10px;">NAVI START</div>
+        </div>
+        <div class="lcd-monitor">
+            <div class="label">System Status / Velocity</div>
+            <div class="value" id="system-status">STANDBY</div>
+            <div class="label" style="margin-top:5px;">Distance to Destination</div>
+            <div class="value" id="dist-value" style="font-size:18px;">--- m</div>
+        </div>
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:5px;">
+            <div class="btn-rect" onclick="ClarionNavi.openSearch()">🔍 SEARCH</div>
+            <div class="btn-rect" onclick="ClarionNavi.toggleHeading()">🔄 MODE</div>
+        </div>
+    </div>
+</div>
+
+<script>
+/* [JS SECTION: CLARION_CORE_LOGIC] */
+const ClarionNavi = (() => {
+    const state = { map: null, marker: null, watchId: null, goal: null, lastDistance: Infinity, isHeadingUp: true, lastHeading: 0 };
+    const VOICES = { START: "GPSリンクを確立しました。実際の交通規則に従って走行してください。", REACH: "目的地周辺です。", APP1K: "残り、約一キロです。", APP300: "まもなく、目的地付近です。" };
+
+    const speak = (t) => {
+        window.speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(t); u.lang = 'ja-JP'; u.rate = 1.1; window.speechSynthesis.speak(u);
+        const g = document.getElementById('guide-text'); g.innerText = t;
+        const hud = document.getElementById('hud'); hud.style.display = 'block';
+        setTimeout(() => hud.style.display = 'none', 5000);
+    };
+
+    const updateStatus = (t) => { document.getElementById('system-status').innerText = t; };
+
+    return {
+        init: () => {
+            state.map = new maplibregl.Map({ container: 'map', style: 'https://tile.openstreetmap.jp/styles/osm-bright-ja/style.json', center: [139.767, 35.681], zoom: 17, pitch: 65, bearing: 0 });
+            const el = document.createElement('div'); el.className = 'car-marker-neon';
+            state.marker = new maplibregl.Marker(el).setLngLat([139.767, 35.681]).addTo(state.map);
+            setInterval(() => { const n = new Date(); document.getElementById('clock-display').innerText = n.toTimeString().slice(0,8); }, 1000);
+        },
+        startNavi: () => {
+            if (state.watchId) return; speak(VOICES.START); updateStatus("LINKING...");
+            state.watchId = navigator.geolocation.watchPosition((p) => {
+                const { latitude: la, longitude: lo, heading: h, speed: s } = p.coords;
+                const pos = [lo, la]; state.marker.setLngLat(pos);
+                let th = h || state.lastHeading; if (s < 0.5) th = state.lastHeading; state.lastHeading = th;
+                const cam = { center: pos, duration: 1200 }; if (state.isHeadingUp) cam.bearing = th;
+                state.map.easeTo(cam); updateStatus(`${((s || 0) * 3.6).toFixed(0)} km/h`);
+                if (state.goal) {
+                    const d = ClarionNavi.calcDist(la, lo, state.goal.lat, state.goal.lon); const m = Math.floor(d * 1000);
+                    document.getElementById('dist-value').innerText = m >= 1000 ? d.toFixed(1) + "km" : m + "m";
+                    if (m < 50 && state.lastDistance >= 50) { speak(VOICES.REACH); state.goal = null; }
+                    else if (m <= 300 && state.lastDistance > 300) speak(VOICES.APP300);
+                    else if (m <= 1000 && state.lastDistance > 1000) speak(VOICES.APP1K);
+                    state.lastDistance = m;
+                }
+            }, (e) => updateStatus("GPS ERR"), { enableHighAccuracy: true, timeout: 20000 });
+        },
+        search: async (q) => {
+            updateStatus("SEARCHING...");
+            const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&countrycodes=jp&limit=5`).then(res => res.json());
+            document.getElementById('res-list').innerHTML = r.map(i => `<div class="result-item" onclick="ClarionNavi.setDestination(${i.lat},${i.lon},'${i.display_name.split(',')[0]}')">${i.display_name}</div>`).join('');
+        },
+        setDestination: (la, lo, n) => {
+            state.goal = { lat: la, lon: lo, name: n }; state.lastDistance = Infinity;
+            new maplibregl.Marker({ color: '#ff0055' }).setLngLat([lo, la]).addTo(state.map);
+            speak(n + " へ案内します。"); document.getElementById('search-overlay').style.display = 'none';
+        },
+        toggleHeading: () => { state.isHeadingUp = !state.isHeadingUp; speak(state.isHeadingUp ? "ヘディングアップ" : "ノースアップ"); },
+        openSearch: () => { document.getElementById('search-overlay').style.display = 'block'; },
+        calcDist: (la1, lo1, la2, lo2) => {
+            const R = 6371; const dLa = (la2 - la1) * Math.PI / 180; const dLo = (lo2 - lo1) * Math.PI / 180;
+            const a = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * Math.PI / 180) * Math.cos(la2 * Math.PI / 180) * Math.sin(dLo / 2) ** 2;
+            return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        }
+    };
+})();
+window.addEventListener('DOMContentLoaded', ClarionNavi.init);
+</script>
+</body>
+</html>
